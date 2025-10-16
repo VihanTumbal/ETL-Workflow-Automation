@@ -1,0 +1,30 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environment
+.venv/
+venv/
+ENV/
+
+# Logs and reports
+logs/
+reports/*
+!reports/.gitkeep
+
+# Data artifacts
+data/warehouse/*
+!data/warehouse/.gitkeep
+data/archive/
+
+# Env files
+.env
+*.env
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Airflow local state (if any)
+airflow/

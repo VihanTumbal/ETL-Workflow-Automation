@@ -1,0 +1,13 @@
+source_name: suppliers
+input_path: "data/raw/suppliers.csv"
+target_table: suppliers
+columns:
+  supplier_id: int
+  supplier_name: str
+  country: str
+  rating: float
+validation:
+  non_null: ["supplier_id", "supplier_name"]
+  unique: ["supplier_id"]
+
+

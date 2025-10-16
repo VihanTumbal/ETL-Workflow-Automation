@@ -1,0 +1,13 @@
+source_name: production
+input_path: "data/raw/production.csv"
+target_table: production
+columns:
+  batch_id: int
+  product_name: str
+  quantity: int
+  date: date
+validation:
+  non_null: ["batch_id", "product_name", "quantity", "date"]
+  unique: ["batch_id"]
+
+

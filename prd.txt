@@ -1,0 +1,287 @@
+Project Requirements Document (PRD)
+Title: ETL Workflow Automation System for Supply Chain Data
+
+1. Objective
+
+Develop a modular and automated ETL (Extract, Transform, Load) framework in Python that ingests supply chain data (suppliers, production, inventory), validates and transforms it, and loads it into a PostgreSQL database on a scheduled basis.
+
+The system must:
+
+Handle multiple data sources.
+
+Support daily automation.
+
+Include schema validation, error handling, and detailed logging.
+
+Be easily extendable through configuration files (no hardcoded paths).
+
+2. System Overview
+
+The system automates the data flow between raw CSV files and a warehouse (PostgreSQL).
+Each ETL task runs in three phases:
+
+Extract: Read CSV files from a local /data/raw/ folder.
+
+Transform: Clean, validate, and normalize using Pandas.
+
+Load: Insert into PostgreSQL database tables under /data/warehouse/.
+
+The entire workflow is orchestrated using Apache Airflow DAGs for scheduling, retries, and monitoring.
+
+3. System Architecture
+                    ┌───────────────────────┐
+                    │   Config (YAML/JSON)  │
+                    │   - File path         │
+                    │   - Table mapping     │
+                    │   - Validation rules  │
+                    └──────────┬────────────┘
+                               │
+                               ▼
+┌──────────────┐      ┌──────────────┐      ┌──────────────┐
+│  Extract.py  │ ---> │ Transform.py │ ---> │  Load.py     │
+│ Reads CSVs   │      │ Cleans,      │      │ Inserts into  │
+│ Logs metadata│      │ validates    │      │ PostgreSQL DB │
+└──────────────┘      └──────────────┘      └──────────────┘
+                               │
+                               ▼
+                        ┌──────────────┐
+                        │ Airflow DAGs │
+                        │  Schedule,   │
+                        │  monitor,    │
+                        │  retry jobs  │
+                        └──────────────┘
+
+4. Tech Stack
+Component	Technology
+Programming	Python 3.10+
+Orchestration	Apache Airflow
+Database	PostgreSQL
+Data Handling	Pandas, SQLAlchemy
+Config	YAML / JSON
+Logging	Python logging module
+Environment	Local machine (no cloud setup needed)
+5. Modules & Responsibilities
+5.1. Config Module
+
+Folder: /config/
+
+File format: YAML
+
+Each source has its own config file.
+
+Defines:
+
+Input file path
+
+Output table name
+
+Expected schema (columns and data types)
+
+Validation rules
+
+Primary key or unique identifier
+
+Example — /config/suppliers.yaml
+
+source_name: suppliers
+input_path: "data/raw/suppliers.csv"
+target_table: suppliers
+columns:
+  supplier_id: int
+  supplier_name: str
+  country: str
+  rating: float
+validation:
+  non_null: ["supplier_id", "supplier_name"]
+  unique: ["supplier_id"]
+
+5.2. Extract Module
+
+File: /etl/extract.py
+
+Reads CSV or Excel from path defined in config.
+
+Validates file existence and schema structure.
+
+Returns a Pandas DataFrame.
+
+Responsibilities:
+
+Read file from /data/raw/
+
+Log record count and timestamp
+
+Handle missing or corrupted files
+
+Key Functions:
+
+def extract_data(config):
+    path = config["input_path"]
+    df = pd.read_csv(path)
+    return df
+
+5.3. Transform Module
+
+File: /etl/transform.py
+
+Cleans and validates data according to config.
+
+Transformations include:
+
+Enforcing data types (int, float, str)
+
+Handling nulls (drop or fill)
+
+Removing duplicates
+
+Basic sanity checks (e.g., negative quantities, invalid dates)
+
+Validation Rules:
+
+Columns exist and match expected types
+
+Non-null fields checked
+
+Unique key constraint verified
+
+Log transformation summary
+
+Key Functions:
+
+def transform_data(df, config):
+    df = df.drop_duplicates()
+    df = df.dropna(subset=config["validation"]["non_null"])
+    # Type enforcement
+    for col, dtype in config["columns"].items():
+        df[col] = df[col].astype(dtype)
+    return df
+
+5.4. Load Module
+
+File: /etl/load.py
+
+Uses SQLAlchemy to insert the cleaned data into PostgreSQL.
+
+Responsibilities:
+
+Connect to PostgreSQL using credentials in .env
+
+Create target table if not exists
+
+Perform upsert (insert/update) for incremental load
+
+Log load summary (inserted, updated, failed rows)
+
+Key Functions:
+
+def load_data(df, config, engine):
+    table_name = config["target_table"]
+    df.to_sql(table_name, engine, if_exists="append", index=False)
+
+5.5. Logging Module
+
+File: /utils/logger.py
+
+Standardized log file format for all steps.
+
+Log Format Example:
+
+[2025-10-16 19:00:22] INFO Extracted 1500 records from suppliers.csv
+[2025-10-16 19:00:24] INFO Transformed 1498 valid records
+[2025-10-16 19:00:26] INFO Loaded 1498 rows into table suppliers
+
+
+Logs stored at /logs/etl_run_<date>.log.
+
+5.6. Orchestration (Airflow DAG)
+
+File: /dags/supply_chain_etl_dag.py
+
+Defines the ETL job flow and scheduling.
+
+DAG Flow:
+
+extract_task → transform_task → load_task
+
+
+Schedule: Daily (midnight)
+Retries: 2 on failure
+Notification: Console log + optional email alert
+
+Code Sketch:
+
+with DAG('supply_chain_etl', schedule_interval='@daily', start_date=datetime(2025,10,17)) as dag:
+    extract = PythonOperator(task_id='extract', python_callable=extract_data)
+    transform = PythonOperator(task_id='transform', python_callable=transform_data)
+    load = PythonOperator(task_id='load', python_callable=load_data)
+
+    extract >> transform >> load
+
+6. Data Schema (PostgreSQL)
+suppliers
+Column	Type	Description
+supplier_id	INT	Primary key
+supplier_name	TEXT	Supplier name
+country	TEXT	Country name
+rating	FLOAT	Performance rating
+production
+Column	Type	Description
+batch_id	INT	Batch identifier
+product_name	TEXT	Product
+quantity	INT	Units produced
+date	DATE	Production date
+inventory
+Column	Type	Description
+item_id	INT	Item identifier
+warehouse	TEXT	Location
+stock_level	INT	Current stock
+updated_at	TIMESTAMP	Last update time
+7. Logging & Reports
+
+Each run generates:
+
+/logs/etl_run_<date>.log
+
+/reports/etl_summary_<date>.csv
+
+Columns: source_name, records_extracted, records_loaded, errors, duration_sec
+
+8. Error Handling
+Type	Handling Mechanism
+File not found	Log warning, skip source
+Schema mismatch	Log and move to next source
+Database connection error	Retry 3 times
+Duplicate key error	Update existing record
+Transformation failure	Log row-level errors
+9. Folder Structure
+project_root/
+│
+├── config/
+│   ├── suppliers.yaml
+│   ├── production.yaml
+│   └── inventory.yaml
+│
+├── data/
+│   ├── raw/
+│   │   ├── suppliers.csv
+│   │   ├── production.csv
+│   │   └── inventory.csv
+│   └── warehouse/
+│
+├── etl/
+│   ├── extract.py
+│   ├── transform.py
+│   └── load.py
+│
+├── dags/
+│   └── supply_chain_etl_dag.py
+│
+├── utils/
+│   └── logger.py
+│
+├── logs/
+│
+├── reports/
+│
+├── requirements.txt
+└── README.md

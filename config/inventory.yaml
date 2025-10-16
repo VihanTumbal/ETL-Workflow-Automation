@@ -1,0 +1,13 @@
+source_name: inventory
+input_path: "data/raw/inventory.csv"
+target_table: inventory
+columns:
+  item_id: int
+  warehouse: str
+  stock_level: int
+  updated_at: datetime
+validation:
+  non_null: ["item_id", "warehouse", "stock_level", "updated_at"]
+  unique: ["item_id", "warehouse"]
+
+
